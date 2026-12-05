@@ -86,7 +86,7 @@ var SLD=new Set(['co.uk','org.uk','com.au','co.nz','com.br','co.jp','co.in','com
 var SHORT=new Set('bit.ly tinyurl.com t.co goo.gl ow.ly is.gd cutt.ly rb.gy shorturl.at tiny.cc buff.ly'.split(' '));
 var PLATFORMS=['myshopify.com','wixsite.com','weebly.com','blogspot.com','web.app','pages.dev','vercel.app','netlify.app','github.io','000webhostapp.com','sites.google.com','wordpress.com'];
 var BRANDS='nike adidas puma reebok amazon apple samsung sony lego ikea zara hm dyson shein temu aliexpress ebay walmart bestbuy argos zalando otto pandora ugg northface canadagoose rayban oakley gucci prada louisvuitton rolex lululemon levis converse vans asos decathlon mediamarkt pigu varle senukai rimi maxima vinted'.split(' ');
-//hi
+
 function lev(a,b){var m=a.length,n=b.length,p=[],j,i,c;for(j=0;j<=n;j++)p[j]=j;
  for(i=1;i<=m;i++){c=[i];for(j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
 
