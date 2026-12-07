@@ -80,8 +80,8 @@ ol.tips{margin:0;padding-left:1.2em;display:grid;gap:6px}
     <button type="button" data-ex="https://www.ikea.com/">oficiali svetainė</button>
   </p>
   <div id="out" aria-live="polite"></div>
-  <p class="note" id="note-site">Įrankis tikrina nuorodos tekstą ir teiraujasi viešo domenų registro (RDAP), kada domenas užregistruotas (tam registrui siunčiamas tik domeno pavadinimas). Parduotuvės puslapius (iki 14: pradinį, pagrindinį, kontaktų, nuolaidų, prekių ir kt.) jis gauna per pagalbinį serverį (jam perduodami tikrinami adresai), o juose rastus telefono numerius (iki 2) pagalbinis serveris ieško atviruose šaltiniuose (OpenStreetMap, Wikidata), o atsiliepimų ieškoma Trustpilot (pagalbiniam serveriui perduodamas tik domeno pavadinimas) ir pačių puslapių struktūriniuose duomenyse. Jei puslapių atidaryti arba atsiliepimų perskaityti nepavyksta, kategorija pažymima „Nežinoma“, nebent įrašysite patys. Švarus rezultatas negarantuoja saugumo.</p>
-  <p class="note" id="note-phone" hidden>Telefono numerio paieškai pagalbinis serveris (jam perduodamas tik įvestas numeris) naudoja atvirus duomenis: OpenStreetMap ir Wikidata. Lietuvos juridinių asmenų registras telefono numerių viešai neskelbia, todėl įrankis negali patvirtinti oficialios registracijos – jis parodo tik tai, kad numeris viešai nurodytas kaip įmonės ar vietos kontaktas. Daugelio įmonių, ypač mažų, numerių šiuose šaltiniuose nėra, o skambučio numerį galima suklastoti. Privačių asmenų neieškome.</p>
+  <p class="note" id="note-site">Įrankis tikrina nuorodos tekstą ir teiraujasi viešo domenų registro (RDAP), kada domenas užregistruotas (tam registrui siunčiamas tik domeno pavadinimas). Parduotuvės puslapius (iki 14: pradinį, pagrindinį, kontaktų, nuolaidų, prekių ir kt.) jis gauna per pagalbinį serverį (jam perduodami tikrinami adresai), o juose rastus telefono numerius (iki 2) ieškome atviruose šaltiniuose (OpenStreetMap, Wikidata) tiek per pagalbinį serverį, tiek tiesiogiai iš jūsų naršyklės, o atsiliepimų ieškoma Trustpilot (pagalbiniam serveriui perduodamas tik domeno pavadinimas) ir pačių puslapių struktūriniuose duomenyse. Jei puslapių atidaryti arba atsiliepimų perskaityti nepavyksta, kategorija pažymima „Nežinoma“, nebent įrašysite patys. Švarus rezultatas negarantuoja saugumo.</p>
+  <p class="note" id="note-phone" hidden>Numerio šalis ir tipas nustatomi jūsų naršyklėje pagal numeracijos planą. Telefono numerio paieškai naudojami atviri duomenys: OpenStreetMap ir Wikidata. Įvestas numeris siunčiamas tiems šaltiniams tiesiogiai iš jūsų naršyklės (jų serveriai mato jūsų IP adresą) ir per pagalbinį serverį. Lietuvos juridinių asmenų registras telefono numerių viešai neskelbia, todėl įrankis negali patvirtinti oficialios registracijos – jis parodo tik tai, kad numeris viešai nurodytas kaip įmonės ar vietos kontaktas. Daugelio įmonių, ypač mažų, numerių šiuose šaltiniuose nėra, o skambučio numerį galima suklastoti. Privačių asmenų neieškome.</p>
 </main>
 <script>
 (function(){
@@ -592,9 +592,9 @@ function run(){
  function lookPhones(){   // parduotuvės puslapiuose rastus telefono numerius (iki 2) patikriname atviruose šaltiniuose
   var n=Object.keys(my.pl).length;
   Object.keys(my.page.contact.phones).forEach(function(k){
-   if(n>=2||my.pl[k]||!API_BASE||!/^(?:370\d{8}|371\d{7,9}|372\d{7,9}|48\d{9})$/.test(k)) return;
+   if(n>=2||my.pl[k]||!/^(?:370\d{8}|371\d{7,9}|372\d{7,9}|48\d{9})$/.test(k)) return;
    n++;my.pl[k]={st:'load'};
-   getCompany(k,start(32000)).then(function(x){my.pl[k]=x},function(e){my.pl[k]={st:'unk',why:(e&&e.message==='old')?'Pagalbinė paslauga dar neatnaujinta.':'Šaltiniai nepasiekiami arba neatsakė laiku.'}}).then(done)})}
+   lookupPhone(k,start(PH_DEADLINE+5000)).then(function(x){my.pl[k]=x},function(){my.pl[k]={st:'unk',why:'Šaltiniai nepasiekiami arba neatsakė laiku.'}}).then(done)})}
  function done(){if(cur!==my) return;lookPhones();update()}
  if(my.age.st==='load') getAge(r.d.reg,start(10000)).then(function(t){my.age={st:'ok',t:t}},function(e){
   var tld=r.d.reg.split('.').pop();
@@ -619,26 +619,170 @@ function normPhone(raw){
  if(lt&&d.length!==11) return {error:'Lietuviškas numeris po +370 turi turėti 8 skaitmenis, pvz., +370 612 34567.'};
  return {digits:d,lt:lt,intl:'+'+d,pre:lt?d.slice(3,6):'',rest:lt?d.slice(6):''}}
 
-// Šaltinių nesėkmių priežastys iš pagalbinės paslaugos (laukas "why"), pvz. {"OpenStreetMap":"timeout"}.
-function whyText(w){var k,t,out=[];
- for(k in (w||{})){t=String(w[k]);out.push(String(k).slice(0,30)+': '+(t==='timeout'?'neatsakė laiku':/^http \d+/.test(t)?'serveris atsakė klaida '+t.replace(/\D/g,''):'klaida'))}
+// Šaltinių nesėkmių priežastys (laukas "why"), pvz. {"OpenStreetMap":"timeout"} arba "timeout / http 429".
+function whyText(w){var k,out=[];
+ function one(t){t=String(t);return t==='timeout'?'neatsakė laiku':/^http \d+/.test(t)?'serveris atsakė klaida '+t.replace(/\D/g,''):t==='net'?'nepasiekiama (tinklas arba blokavimas)':t==='old'?'paslauga neatnaujinta':'klaida'}
+ for(k in (w||{})) out.push(String(k).slice(0,40)+': '+String(w[k]).split(' / ').map(one).join(', '));
  return out.join('; ')}
-function getCompany(d,sig){
+
+/* ---- Telefono numerio paieška atviruose šaltiniuose ----
+   Du keliai vienu metu: (1) pagalbinė paslauga (worker.js) ir (2) tiesiogiai iš naršyklės į Overpass bei Wikidata.
+   Antrasis kelias reikalingas todėl, kad šie šaltiniai dažnai riboja užklausas iš bendrų debesų (Cloudflare) IP adresų,
+   o iš jūsų naršyklės užklausos eina iš jūsų paties adreso. Overpass ir Wikidata leidžia tokias (CORS) užklausas. */
+var PH_CC={'370':'LT','371':'LV','372':'EE','48':'PL'};
+var PH_TRUNK={LT:'8'};
+var PH_BBOX={LT:'53.85,20.9,56.47,26.9',LV:'55.65,20.9,58.1,28.3',EE:'57.5,21.7,59.75,28.3',PL:'48.95,14.1,54.9,24.2'};   // pietus,vakarai,šiaurė,rytai
+var PH_KEYS=['phone','contact:phone','mobile','contact:mobile'];
+var PH_OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+var PH_DEADLINE=28000;   // kiek daugiausiai laukiame visų šaltinių (ms)
+var PH_KIND={bank:'bankas',atm:'bankomatas',pharmacy:'vaistinė',supermarket:'prekybos centras',convenience:'parduotuvė',restaurant:'restoranas',cafe:'kavinė',fast_food:'greitas maistas',fuel:'degalinė',post_office:'paštas',hospital:'ligoninė',clinic:'klinika',doctors:'gydytojas',dentist:'odontologas',police:'policija',townhall:'savivaldybė',hotel:'viešbutis',car_repair:'autoservisas',insurance:'draudimas',telecommunication:'telekomunikacijos',estate_agent:'nekilnojamasis turtas',school:'mokykla',kindergarten:'darželis',university:'universitetas'};
+
+function phSplit(d){var order=['370','371','372','48'],i,cc,nsn;
+ for(i=0;i<order.length;i++){cc=order[i];
+  if(d.indexOf(cc)===0){nsn=d.slice(cc.length);if(nsn.length>=7&&nsn.length<=9) return {cc:cc,iso:PH_CC[cc],nsn:nsn}}}
+ return null}
+function phSame(value,p){var v=String(value||'').replace(/\D/g,''),tr=PH_TRUNK[p.iso];
+ if(v.slice(0,2)==='00') v=v.slice(2);
+ if(v.indexOf(p.cc)===0&&v.length>p.nsn.length) v=v.slice(p.cc.length);
+ if(tr&&v.length===p.nsn.length+1&&v.charAt(0)===tr) v=v.slice(1);
+ return v===p.nsn}
+function phHas(raw,p){return String(raw||'').split(/[;,\/]| ir | arba |\s(?=\+)/i).some(function(v){return phSame(v,p)})}
+function phFuzzy(nsn){return nsn.split('').join('[^0-9]*')}   // grubus filtras; tikslus palyginimas – phSame()
+// Dažniausi numerio užrašymo būdai (greitoji paieška). Kiekvienas variantas dar patikrinamas phSame().
+function phVariants(p){
+ var n=p.nsn,L=n.length,pats=[[L]],a,out={},list=[],bases=['+'+p.cc];
+ for(a=1;a<=4;a++) if(L-a>=3) pats.push([a,L-a]);
+ [[1,3],[2,3],[3,3],[3,2]].forEach(function(x){var c=L-x[0]-x[1];if(c>=2) pats.push([x[0],x[1],c])});
+ if(L===8) pats.push([2,2,2,2],[1,3,2,2]);
+ if(L===9) pats.push([2,3,2,2],[3,2,2,2]);
+ if(PH_TRUNK[p.iso]) bases.push(PH_TRUNK[p.iso]);
+ pats.forEach(function(pat){
+  var i=0,parts=pat.map(function(len){var s=n.slice(i,i+len);i+=len;return s});
+  (pat.length===1?[' ','-','']:[' ','-']).forEach(function(sep){
+   var body=parts.join(sep);
+   bases.forEach(function(b){out[b+sep+body]=1})})});
+ Object.keys(out).forEach(function(v){if(phSame(v,p)) list.push(v)});
+ return list}
+function phOsmMatch(el){
+ var t=el.tags||{},name=t.name||t.brand||t.operator,street,addr,kind=null,i,k,ks=['amenity','shop','office','craft','healthcare'];
+ if(!name) return null;
+ street=t['addr:street']?t['addr:street']+(t['addr:housenumber']?' '+t['addr:housenumber']:''):'';
+ addr=[street,t['addr:city']].filter(Boolean).join(', ')||null;
+ for(i=0;i<ks.length;i++){k=ks[i];if(t[k]){kind=PH_KIND[t[k]]||(k==='office'&&t[k]==='yes'?'biuras':null);if(kind) break}}
+ return {src:'osm',name:String(name).slice(0,120),kind:kind,addr:addr}}
+function phErr(e){
+ if(e&&e.name==='AbortError') return 'timeout';
+ var s=String((e&&e.message)||e||'');
+ if(/^(?:http \d+|old|timeout)$/.test(s)) return s;
+ if(e instanceof TypeError) return 'net';
+ return 'klaida'}
+function anyP(list){return new Promise(function(res,rej){var n=list.length,errs=[];
+ if(!n) return rej(new Error('none'));
+ list.forEach(function(p){p.then(res,function(e){errs.push(e);if(--n===0) rej(errs[0])})})})}
+function tfetch(url,init,ms,sig){
+ var c=new AbortController(),t=setTimeout(function(){c.abort()},ms);
+ if(sig){if(sig.aborted) c.abort();else sig.addEventListener('abort',function(){c.abort()})}
+ init=init||{};init.signal=c.signal;init.credentials='omit';
+ return fetch(url,init).then(function(r){clearTimeout(t);return r},function(e){clearTimeout(t);throw e})}
+// Visi Overpass serveriai klausiami vienu metu, imamas pirmas sėkmingas atsakymas.
+function phOverpass(q,ms,post,sig){
+ return anyP(PH_OVERPASS.map(function(ep){
+  var req=post?tfetch(ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)},ms,sig)
+              :tfetch(ep+'?data='+encodeURIComponent(q),{},ms,sig);
+  return req.then(function(r){if(!r.ok) throw new Error('http '+r.status);return r.json()}).then(function(j){
+   var els=(j&&j.elements)||[];
+   if(j&&j.remark&&!els.length&&/error|timed out|out of memory/i.test(j.remark)) throw new Error('timeout');
+   return els})}))}
+// Greita paieška (dažniausi užrašymai); jei nieko neranda – lėta (bet koks užrašymas). Greitajai nepavykus, lėtosios nebandome.
+function phFastSlow(fast,slowFn){
+ return fast.then(function(f){
+  if(f.length) return {m:f};
+  return slowFn().then(function(s){return {m:s}},function(){return {m:[]}})})}
+function phOsm(p,sig){
+ var head=function(t){return '[out:json][timeout:'+t+'][bbox:'+PH_BBOX[p.iso]+'];('},
+  keep=function(els){return els.filter(function(el){return PH_KEYS.some(function(k){return phHas(el.tags&&el.tags[k],p)})}).map(phOsmMatch).filter(Boolean)},
+  exactQ=head(10)+phVariants(p).map(function(v){return PH_KEYS.map(function(k){return 'nwr["'+k+'"="'+v+'"];'}).join('')}).join('')+');out tags center 40;',
+  rx=phFuzzy(p.nsn),
+  regexQ=head(20)+PH_KEYS.map(function(k){return 'nwr["'+k+'"~"'+rx+'"];'}).join('')+');out tags center 40;';
+ return phFastSlow(phOverpass(exactQ,12000,true,sig).then(keep),function(){return phOverpass(regexQ,22000,false,sig).then(keep)}).then(function(x){x.osm=true;return x})}
+function phWd(p,sig){
+ function run(where,ms){
+  var q='SELECT ?item ?itemLabel ?itemDescription ?tel WHERE { '+where+' SERVICE wikibase:label { bd:serviceParam wikibase:language "lt,en". } } LIMIT 30';
+  return tfetch('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(q),{},ms,sig).then(function(r){
+   if(!r.ok) throw new Error('http '+r.status);return r.json()}).then(function(j){
+   return ((j&&j.results&&j.results.bindings)||[]).filter(function(b){return b.tel&&phHas(b.tel.value,p)}).map(function(b){
+    return {src:'wikidata',name:String((b.itemLabel&&b.itemLabel.value)||'').slice(0,120),kind:b.itemDescription?String(b.itemDescription.value).slice(0,80):null,addr:null}
+   }).filter(function(m){return m.name&&!/^Q\d+$/.test(m.name)})})}
+ var vals=phVariants(p).map(function(v){return '"'+v+'"'}).join(' ');
+ return phFastSlow(run('VALUES ?tel { '+vals+' } ?item wdt:P1329 ?tel .',12000),function(){
+  return run('?item wdt:P1329 ?tel . FILTER(REGEX(STR(?tel), "'+phFuzzy(p.nsn)+'"))',20000)}).then(function(x){x.wd=true;return x})}
+function workerCompany(d,sig){
  return fetch(API_BASE+'/company?number='+d,{signal:sig,credentials:'omit'}).then(function(r){
   if(r.status===404) throw new Error('old');
-  if(!r.ok) throw new Error('http');
+  if(!r.ok) throw new Error('http '+r.status);
   return r.json()}).then(function(j){
-  if(j&&j.status==='unsupported') return {st:'unsupported'};
-  if(j&&j.status==='error') return {st:'unk',why:'Nepavyko gauti duomenų iš nė vieno šaltinio'+(j.why?' ('+whyText(j.why)+')':'')+'.'};
-  if(j&&(j.status==='ok'||j.status==='none')&&Array.isArray(j.matches)){
-   var m=j.matches.slice(0,5).filter(function(x){return x&&typeof x.name==='string'&&x.name});
-   return {st:m.length?'ok':'none',m:m,partial:!!j.partial,why:j.why?whyText(j.why):''}}
-  throw new Error('unavail')})}
+  var w=(j&&j.why)||{},e;
+  if(j&&(j.status==='ok'||j.status==='none')&&Array.isArray(j.matches))
+   return {m:j.matches.slice(0,5).filter(function(x){return x&&typeof x.name==='string'&&x.name}),osm:!w.OpenStreetMap,wd:!w.Wikidata};
+  e=new Error(j&&j.status==='error'?'upstream':'unavail');e.w=w;throw e})}
+// Sujungia kelių šaltinių atsakymus. Vienam šaltiniui ką nors radus, kitų laukiame dar tik 3 s.
+function phGather(jobs){
+ return new Promise(function(resolve){
+  var res=[],left=jobs.length,hit=false,done=false;
+  function fin(){
+   if(done) return;done=true;
+   var m=[],why={},seen={},osm=false,wd=false,cut=false,full,wt;
+   jobs.forEach(function(j,i){var r=res[i],k;
+    if(!r){if(hit) cut=true;else why[j.key]='timeout';return}
+    if(!r.ok){why[j.key]=r.why;if(r.w) for(k in r.w) why['Paslauga/'+k]=r.w[k];return}
+    osm=osm||!!r.v.osm;wd=wd||!!r.v.wd;
+    r.v.m.forEach(function(x){var q=(x.name+'|'+(x.addr||'')).toLowerCase();if(!seen[q]){seen[q]=1;m.push(x)}})});
+   full=osm&&wd;wt=whyText(why);
+   if(m.length) resolve({st:'ok',m:m.slice(0,5),partial:!full&&!cut,why:wt});
+   else if(osm||wd) resolve({st:'none',m:[],partial:!full,why:wt});
+   else resolve({st:'unk',why:'Nepavyko gauti duomenų iš nė vieno šaltinio'+(wt?' ('+wt+')':'')+'.'})}
+  jobs.forEach(function(j,i){
+   j.p.then(function(v){res[i]={ok:true,v:v};if(v.m.length&&!hit){hit=true;setTimeout(fin,3000)}},
+    function(e){res[i]={ok:false,why:phErr(e),w:e&&e.w}}).then(function(){if(--left===0) fin()})});
+  setTimeout(fin,PH_DEADLINE)})}
+function lookupPhone(d,sig){
+ return Promise.resolve().then(function(){
+  var p=phSplit(d),jobs=[];
+  if(!p) return {st:'unsupported'};
+  if(API_BASE) jobs.push({key:'Pagalbinė paslauga',p:workerCompany(d,sig)});
+  jobs.push({key:'OpenStreetMap (naršyklė)',p:phOsm(p,sig)},{key:'Wikidata (naršyklė)',p:phWd(p,sig)});
+  return phGather(jobs)})}
+
+/* ---- Numerio analizė pačioje naršyklėje (be interneto užklausų) ---- */
+var CTRY={'1':'JAV / Kanada','7':'Rusija / Kazachstanas','20':'Egiptas','27':'Pietų Afrika','30':'Graikija','31':'Nyderlandai','32':'Belgija','33':'Prancūzija','34':'Ispanija','36':'Vengrija','39':'Italija','40':'Rumunija','41':'Šveicarija','43':'Austrija','44':'Jungtinė Karalystė','45':'Danija','46':'Švedija','47':'Norvegija','48':'Lenkija','49':'Vokietija','51':'Peru','52':'Meksika','55':'Brazilija','60':'Malaizija','61':'Australija','62':'Indonezija','63':'Filipinai','64':'Naujoji Zelandija','65':'Singapūras','66':'Tailandas','81':'Japonija','82':'Pietų Korėja','84':'Vietnamas','86':'Kinija','90':'Turkija','91':'Indija','92':'Pakistanas','212':'Marokas','234':'Nigerija','351':'Portugalija','352':'Liuksemburgas','353':'Airija','354':'Islandija','357':'Kipras','358':'Suomija','359':'Bulgarija','370':'Lietuva','371':'Latvija','372':'Estija','373':'Moldova','375':'Baltarusija','380':'Ukraina','381':'Serbija','385':'Kroatija','386':'Slovėnija','420':'Čekija','421':'Slovakija','971':'Jungtiniai Arabų Emyratai','972':'Izraelis','994':'Azerbaidžanas','995':'Gruzija'};
+var LT_CITY={'5':'Vilnius','37':'Kaunas','41':'Šiauliai','45':'Panevėžys','46':'Klaipėda'};
+function ctryOf(d){var n,c;for(n=3;n>=1;n--){c=d.slice(0,n);if(CTRY[c]) return {code:c,name:CTRY[c]}}return null}
+function phoneInfo(r){
+ var d=r.digits,E=[],n,city,c,special=/^(?:881|882|883|979)/.test(d),fake='Skambučio numerį galima suklastoti, todėl vietovė ar operatorius nieko nepatvirtina.';
+ if(r.lt){
+  n=d.slice(3);
+  E.push({k:'info',t:'Šalis: Lietuva (+370)',x:'Numerio formatas atitinka Lietuvos numeracijos planą (po +370 – 8 skaitmenys). Ši analizė daroma jūsų naršyklėje, be interneto užklausų.'});
+  city=LT_CITY[n.slice(0,2)]||LT_CITY[n.charAt(0)];
+  if(n.charAt(0)==='6') E.push({k:'info',t:'Mobiliojo ryšio numeris (6…)',x:'Operatoriaus pagal numerį tiksliai nustatyti negalima: numeris galėjo būti perkeltas pas kitą operatorių. Mobilųjį numerį gali turėti ir įmonė, ir privatus asmuo. '+fake});
+  else if(n.slice(0,3)==='800') E.push({k:'info',t:'Nemokamas paslaugų numeris (8 800)',x:'Skambinti tokiu numeriu paprastai nemokama, bet jį gali užsisakyti bet kas, todėl jis nieko nepatvirtina.'});
+  else if(n.slice(0,3)==='700') E.push({k:'warn',t:'Paslaugų numeris (8 700)',x:'Skambučio kaina gali skirtis nuo įprastos. Prieš skambindami atgal pasitikslinkite tarifą.'});
+  else if(n.slice(0,3)==='900') E.push({k:'warn',t:'Mokamas paslaugų numeris (8 900)',x:'Skambinti tokiu numeriu gali būti brangu. Neperskambinkite nepasitikrinę kainos.'});
+  else if(city) E.push({k:'info',t:'Stacionarus numeris ('+city+')',x:fake});
+  else if(/^[34]/.test(n)) E.push({k:'info',t:'Stacionarus numeris (kitas Lietuvos miestas ar rajonas)',x:fake});
+  else E.push({k:'unk',t:'Neįprasto tipo numeris',x:'Pagal Lietuvos numeracijos planą šio numerio tipo nustatyti nepavyko.'});
+ }else{
+  c=ctryOf(d);
+  if(special) E.push({k:'warn',t:'Tarptautinis specialus numeris (+'+d.slice(0,3)+')',x:'Tai ne įprastos šalies numeris, o tarptautinių tinklų ar paslaugų kodas. Skambinti atgal gali būti labai brangu.'});
+  else if(c) E.push({k:'warn',t:'Užsienio numeris: '+c.name+' (+'+c.code+')',x:'Jei skambinantysis prisistato Lietuvos banku, kurjeriu ar valstybės įstaiga, bet skambina iš užsienio, tai rimtas įspėjamasis ženklas. Susisiekite oficialiu Lietuvos numeriu iš jų svetainės.'});
+  else E.push({k:'unk',t:'Užsienio numeris: šalis nežinoma (+'+d.slice(0,3)+'…)',x:'Šalies pagal kodą nustatyti nepavyko.'});
+  if(c&&c.code==='1') E.push({k:'warn',t:'Kodas +1 apima ir Karibų salų numerius',x:'Karibų salų numeriais dažnai skambinama „vieno signalo“ gudrybe: skambutis nutrūksta, o perskambinus imamas didelis mokestis.'});
+ }
+ return E}
 
 function updatePhone(){
- var S=cur,P=S.ph,E=[],pend=P.st==='load',V,m=P.m||[],
+ var S=cur,P=S.ph,E=phoneInfo(S.r),pend=P.st==='load',V,m=P.m||[],
   order={bad:0,warn:1,unk:2,info:3,ok:4},ic={bad:'✕',warn:'!',unk:'?',info:'i',ok:'✓'};
- if(pend) E.push({k:'unk',t:'Kieno numeris: ieškoma…',x:'Ieškome atviruose šaltiniuose (OpenStreetMap, Wikidata). Tai gali užtrukti iki pusės minutės.'});
+ if(pend) E.push({k:'unk',t:'Kieno numeris: ieškoma…',x:'Ieškome atviruose šaltiniuose (OpenStreetMap, Wikidata) iš jūsų naršyklės ir per pagalbinį serverį. Tai gali užtrukti iki pusės minutės.'});
  else if(P.st==='ok') m.forEach(function(x){
   var bits=[];
   if(x.kind) bits.push(String(x.kind).slice(0,80));
@@ -653,7 +797,7 @@ function updatePhone(){
  else if(P.st==='ok') V={lvl:'info',vt:m.length===1?'Rasta: '+m[0].name:'Rasta įmonių ar vietų: '+m.length,sm:'Numeris viešai nurodytas kaip šio kontakto telefonas. Tai dar neįrodo, kad skambino būtent ji: skambučio numerį galima suklastoti.'};
  else if(P.st==='none') V={lvl:'pend',vt:'Įmonė nerasta',sm:'Atviruose šaltiniuose numeris nenurodytas kaip įmonės kontaktas. Tai nereiškia, kad jis nepriklauso įmonei: daugelio įmonių numerių šiuose šaltiniuose nėra. Neatskleiskite asmens ar banko duomenų.'};
  else if(P.st==='unsupported') V={lvl:'pend',vt:'Šios šalies numerių neieškome',sm:'Šiuo metu įmonių ieškome tik Lietuvos, Latvijos, Estijos ir Lenkijos numeriuose.'};
- else V={lvl:'pend',vt:'Nežinoma',sm:'Nepavyko patikrinti numerio. Neatskleiskite asmens ar banko duomenų, o abejodami perskambinkite oficialiu numeriu.'};
+ else V={lvl:'pend',vt:'Atvirų šaltinių patikra nepavyko',sm:'Nepavyko gauti duomenų iš OpenStreetMap ir Wikidata (priežastys – žemiau). Numerio šalis ir tipas nustatyti be tinklo. Neatskleiskite asmens ar banko duomenų, o abejodami perskambinkite oficialiu numeriu.'};
  $('#vd').className='card lv-'+V.lvl;
  $('#vd').innerHTML='<div class="verdict"><h2>'+esc(V.vt)+'</h2></div><p class="sum">'+esc(V.sm)+'</p>';
  $('#fl').innerHTML=E.sort(function(x,y){return order[x.k]-order[y.k]}).map(function(f){
@@ -666,9 +810,11 @@ function renderPhone(r){
   '<div class="card"><div class="anat" aria-label="Telefono numeris, suskaidytas dalimis">'+seg+'</div>'+
   '<p class="legend">'+(r.lt?'Lietuvos numeris: šalies kodas +370, toliau – operatoriaus ar vietovės kodas.':'Užsienio numeris. Skambučius iš užsienio verta vertinti atsargiau.')+'</p></div>'+
   '<div class="card" id="vd"></div>'+
-  '<div class="card"><h3>Ką radome</h3><ul class="f" id="fl"></ul><p class="legend" id="src"></p></div>'+
+  '<div class="card"><h3>Ką radome</h3><ul class="f" id="fl"></ul><p class="legend" id="src"></p>'+
+  '<p class="legend">Patys pasitikrinkite internete: <a href="https://www.google.com/search?q='+encodeURIComponent('"'+r.intl+'"')+'" target="_blank" rel="noopener noreferrer">„'+esc(r.intl)+'“</a>'+(fmtPhone(r.digits)!==r.intl?' · <a href="https://www.google.com/search?q='+encodeURIComponent('"'+fmtPhone(r.digits)+'"')+'" target="_blank" rel="noopener noreferrer">„'+esc(fmtPhone(r.digits))+'“</a>':'')+'. Skambinančių numerių skundų dažnai atsiranda forumuose ir atsiliepimų svetainėse; skaitykite kelis šaltinius.</p></div>'+
   '<div class="card"><h3>Ko šis įrankis negali pasakyti</h3><ol class="tips">'+
   '<li>Tikra įstaiga ar bankas telefonu neprašo SMS kodų, slaptažodžių ar PIN.</li>'+
+  '<li>Jei skambutis nutrūko po vieno signalo, neperskambinkite: atgalinis skambutis gali būti mokamas.</li>'+
   '<li>Jei skambinantysis skubina ar grasina, nutraukite pokalbį ir perskambinkite oficialiu įstaigos numeriu, paimtu iš jos svetainės.</li>'+
   '<li>Skambučio numerį galima suklastoti, todėl net „saugus“ numeris nėra garantija.</li>'+
   '<li>Jei jau pateikėte duomenis ar pervedėte pinigus, nedelsdami skambinkite savo bankui ir praneškite policijai (skubiu atveju – 112).</li></ol></div>';
@@ -678,14 +824,13 @@ function newSig(ms){var c=new AbortController();ctl.push(c);setTimeout(function(
 function runPhone(){
  var r=normPhone($('#u').value);
  if(r.error){cur=null;$('#out').innerHTML='<div class="err" role="alert">'+esc(r.error)+'</div>';return}
- var my=cur={kind:'phone',r:r,ph:API_BASE?{st:'load'}:{st:'unk',why:'Telefono numerių paieškai reikalinga pagalbinė paslauga (worker.js).'}};
+ var my=cur={kind:'phone',r:r,ph:{st:'load'}};
  renderPhone(r);
- if(API_BASE) getCompany(r.digits,newSig(32000)).then(function(x){my.ph=x},function(e){
-  my.ph={st:'unk',why:(e&&e.message==='old')?'Pagalbinė paslauga dar neatnaujinta: įkelkite naują worker.js versiją, kad veiktų telefono numerių patikra.':(e&&e.message==='http')?'Pagalbinė paslauga grąžino klaidą. Dar kartą įkelkite naują worker.js (Edit code → Deploy).':'Pagalbinė paslauga nepasiekiama arba neatsakė laiku. Patikrinkite, ar API_BASE adresas teisingas ir ar Cloudflare nustatymas ALLOW_ORIGIN tuščias arba lygus jūsų svetainės adresui.'}}).then(function(){if(cur===my) update()})}
+ lookupPhone(r.digits,newSig(PH_DEADLINE+5000)).then(function(x){my.ph=x},function(){my.ph={st:'unk',why:'Nepavyko gauti duomenų.'}}).then(function(){if(cur===my) update()})}
 
 var MODES={
  site:{lead:'Ar verta pirkti iš šios parduotuvės? Įklijuokite jos adresą – patikrinsime nuorodą, domeno amžių, nuolaidas, atgalinio skaičiavimo laikrodžius ir atsiliepimus. Ko nepavyks sužinoti, pažymėsime kaip „Nežinoma“.',ph:'https://pavyzdys.lt/produktas/123',al:'Parduotuvės nuoroda',im:'url'},
- phone:{lead:'Gavote skambutį ar žinutę iš nepažįstamo numerio? Įrašykite numerį – patikrinsime, ar jis viešai nurodytas kaip kokios nors įmonės kontaktas. Ko nepavyks sužinoti, pažymėsime kaip „Nežinoma“.',ph:'+370 612 34567',al:'Telefono numeris',im:'tel'}};
+ phone:{lead:'Gavote skambutį ar žinutę iš nepažįstamo numerio? Įrašykite numerį – nustatysime šalį ir numerio tipą bei patikrinsime, ar jis viešai nurodytas kaip kokios nors įmonės kontaktas. Ko nepavyks sužinoti, pažymėsime kaip „Nežinoma“.',ph:'+370 612 34567',al:'Telefono numeris',im:'tel'}};
 function setMode(m){
  mode=m;ctl.forEach(function(c){c.abort()});ctl=[];cur=null;
  $('#out').innerHTML='';$('#u').value='';
@@ -704,4 +849,3 @@ document.querySelectorAll('[data-ex]').forEach(function(b){b.addEventListener('c
 </script>
 </body>
 </html>
-
