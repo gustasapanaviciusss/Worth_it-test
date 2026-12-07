@@ -80,7 +80,7 @@ ol.tips{margin:0;padding-left:1.2em;display:grid;gap:6px}
     <button type="button" data-ex="https://www.ikea.com/">oficiali svetainė</button>
   </p>
   <div id="out" aria-live="polite"></div>
-  <p class="note" id="note-site">Įrankis tikrina nuorodos tekstą ir teiraujasi viešo domenų registro (RDAP), kada domenas užregistruotas (tam registrui siunčiamas tik domeno pavadinimas). Parduotuvės puslapius (iki 14: pradinį, pagrindinį, nuolaidų, prekių, kontaktų ir kt.) jis gauna per pagalbinį serverį (jam perduodami tikrinami adresai), o atsiliepimų ieškoma Trustpilot (pagalbiniam serveriui perduodamas tik domeno pavadinimas) ir pačių puslapių struktūriniuose duomenyse. Jei puslapių atidaryti arba atsiliepimų perskaityti nepavyksta, kategorija pažymima „Nežinoma“, nebent įrašysite patys. Švarus rezultatas negarantuoja saugumo.</p>
+  <p class="note" id="note-site">Įrankis tikrina nuorodos tekstą ir teiraujasi viešo domenų registro (RDAP), kada domenas užregistruotas (tam registrui siunčiamas tik domeno pavadinimas). Parduotuvės puslapius (iki 14: pradinį, pagrindinį, kontaktų, nuolaidų, prekių ir kt.) jis gauna per pagalbinį serverį (jam perduodami tikrinami adresai), o juose rastus telefono numerius (iki 2) pagalbinis serveris ieško atviruose šaltiniuose (OpenStreetMap, Wikidata), o atsiliepimų ieškoma Trustpilot (pagalbiniam serveriui perduodamas tik domeno pavadinimas) ir pačių puslapių struktūriniuose duomenyse. Jei puslapių atidaryti arba atsiliepimų perskaityti nepavyksta, kategorija pažymima „Nežinoma“, nebent įrašysite patys. Švarus rezultatas negarantuoja saugumo.</p>
   <p class="note" id="note-phone" hidden>Telefono numerio paieškai pagalbinis serveris (jam perduodamas tik įvestas numeris) naudoja atvirus duomenis: OpenStreetMap ir Wikidata. Lietuvos juridinių asmenų registras telefono numerių viešai neskelbia, todėl įrankis negali patvirtinti oficialios registracijos – jis parodo tik tai, kad numeris viešai nurodytas kaip įmonės ar vietos kontaktas. Daugelio įmonių, ypač mažų, numerių šiuose šaltiniuose nėra, o skambučio numerį galima suklastoti. Privačių asmenų neieškome.</p>
 </main>
 <script>
@@ -182,7 +182,7 @@ var PUBLIC_PROXIES=['https://api.allorigins.win/raw?url=','https://api.codetabs.
 var MAX_PAGES=14;      // kiek parduotuvės puslapių daugiausiai perskaityti (pradinis + pagrindinis + nuorodos + sitemap)
 var CONC=4;            // kiek puslapių skaityti vienu metu
 var CRAWL_MS=30000;    // po kiek laiko nebepradėti skaityti naujų puslapių
-var CAPS={sale:4,cat:4,prod:4,info:3,cart:1,other:2}; // kiek puslapių iš kiekvienos rūšies, kad patikra nebūtų vienų prekių kopijų rinkinys
+var CAPS={contact:2,sale:4,cat:4,prod:4,info:3,cart:1,other:2}; // kiek puslapių iš kiekvienos rūšies, kad patikra nebūtų vienų prekių kopijų rinkinys
 // Nuolaida 70–99 %. Minuso ženklas turi būti prilipęs prie skaičiaus („-70%“), kad sakinio brūkšnys („Kaina – 80% pirkėjų…“) nebūtų palaikytas nuolaida.
 var DISC=/(?:^|[^\w])[-−–][7-9]\d\s?%|\b[7-9]\d\s?%\s?(?:off|discount|nuolaid\w*|atpig\w*)|\b(?:off|discount|sale|save|nuolaid\w*|atpig\w*|sutaupyk\w*|iki)\s*:?\s*[-−–]?\s?[7-9]\d\s?%/i;
 var CDOWN=/(?:class|id)\s*=\s*["'][^"']*(?:countdown|count-down|(?:sale|deal|offer|promo)[-_ ]?timer)|\sdata-(?:countdown|count-down)/i;
@@ -257,9 +257,73 @@ function getRaw(href,sig,route,kind){
   return fetch(all[i],{signal:sig,credentials:'omit'}).then(function(r){if(!r.ok) throw new Error('http');return r.text()}).then(function(t){return checkRaw(t,kind,i)})}}))}
 
 function stripCode(html){return html.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi,' ')}
+/* --- parduotuvės rekvizitai: ką pati parduotuvė apie save nurodo (telefonas, el. paštas, įmonės ir PVM kodas, pavadinimas, adresas) --- */
+// Telefono numerį paverčiame skaitmenų eilute su šalies kodu (pvz. 37061234567). Be „+“ ar „00“ priimame tik lietuviškus užrašymus (8 612 34567).
+function phoneKey(raw,labeled){
+ var s=String(raw||'').trim(),plus=/^(?:\+|00)/.test(s.replace(/\s/g,'')),d=s.replace(/\D/g,'');
+ if(/^00/.test(d)) d=d.slice(2);
+ if(!plus){
+  if(d.length===9&&d.charAt(0)==='8') d='370'+d.slice(1);
+  else if(labeled&&d.length===8&&/^[3-6]/.test(d)) d='370'+d;
+  else if(d.slice(0,3)!=='370') return null}
+ if(d.length<9||d.length>15) return null;
+ if(d.slice(0,3)==='370'&&d.length!==11) return null;
+ return d}
+function fmtPhone(d){
+ if(d.slice(0,3)!=='370') return '+'+d;
+ var n=d.slice(3);
+ return '+370 '+(n.charAt(0)==='6'?n.slice(0,3)+' '+n.slice(3):n.charAt(0)==='5'?n.slice(0,1)+' '+n.slice(1,4)+' '+n.slice(4):n.slice(0,2)+' '+n.slice(2))}
+function okMail(e){return /^[^\s@]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(e)&&!/\.(?:png|jpe?g|gif|svg|webp|css|js)$/i.test(e)&&!/sentry|example\.|wixpress|@2x/i.test(e)}
+function ldContact(html,o){
+ var re=/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,m;
+ function walk(n,d){
+  if(!n||typeof n!=='object'||d>8) return;
+  if(Array.isArray(n)){n.forEach(function(x){walk(x,d+1)});return}
+  var k;
+  if(typeof n.telephone==='string'){k=phoneKey(n.telephone,true);if(k) o.phones.push(k)}
+  if(typeof n.email==='string'){k=n.email.trim().toLowerCase().replace(/^mailto:/,'');if(okMail(k)) o.emails.push(k)}
+  if(typeof n.vatID==='string'&&/^LT\s?\d{9}(?:\d{3})?$/i.test(n.vatID.trim())) o.vats.push(n.vatID.replace(/\s/g,'').toUpperCase());
+  if(typeof n.taxID==='string'&&/^\d{9}$/.test(n.taxID.trim())) o.codes.push(n.taxID.trim());
+  if(typeof n.legalName==='string'&&n.legalName.trim()) o.names.push(n.legalName.trim().slice(0,60));
+  if(n.address&&typeof n.address==='object'&&typeof n.address.streetAddress==='string'&&!o.addr) o.addr=n.address.streetAddress.trim().slice(0,70);
+  for(k in n) if(n[k]&&typeof n[k]==='object') walk(n[k],d+1)}
+ while((m=re.exec(html))){try{walk(JSON.parse(m[1].trim()),0)}catch(e){}}}
+function contactScan(html,code,txt){
+ var o={phones:[],emails:[],codes:[],vats:[],names:[],addr:null},m,re,k;
+ re=/href\s*=\s*["']tel:([^"'>]+)["']/gi;
+ while((m=re.exec(code))){k=phoneKey(m[1].replace(/%20/g,' ').replace(/%2B/gi,'+'),true);if(k) o.phones.push(k)}
+ re=/\b(?:tel(?:efonas|efono)?\.?|phone|mob(?:ilus|ile)?\.?|skamb\w*)\s*[:.]?\s*(\+?\s?\d[\d\s().\/-]{6,18}\d)/gi;   // numeris tik šalia žodžio „tel.“ ir pan., kad nepaimtume kainų ar kodų
+ while((m=re.exec(txt))){k=phoneKey(m[1],true);if(k) o.phones.push(k)}
+ re=/(\+\s?\d{2,3}[\s().-]?\d[\d\s().-]{6,14}\d)/g;
+ while((m=re.exec(txt))){k=phoneKey(m[1],false);if(k) o.phones.push(k)}
+ re=/href\s*=\s*["']mailto:([^"'?>\s]+)/gi;
+ while((m=re.exec(code))){k=m[1].trim().toLowerCase();if(okMail(k)) o.emails.push(k)}
+ re=/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+ while((m=re.exec(txt))){k=m[0].toLowerCase();if(okMail(k)) o.emails.push(k)}
+ re=/(?:[ĮįIi]mon[ėe]s?\s*kod\w*|JAR\s*kod\w*|registro\s*kod\w*|reg\.?\s*kod\w*|company\s*(?:reg\w*\s*)?(?:no|number|code|id)\.?|kodas)\s*[:.-]?\s*(\d{9})\b/gi;
+ while((m=re.exec(txt))) o.codes.push(m[1]);
+ re=/\bLT\s?(\d{9}(?:\d{3})?)\b/g;
+ while((m=re.exec(txt))) o.vats.push('LT'+m[1]);
+ re=/\b(UAB|MB|AB|VšĮ|IĮ|ŽŪB|SIA|OÜ)\s*[„"“']\s*([^„“"”'<>]{2,40}?)\s*[“"”']/g;
+ while((m=re.exec(txt))) o.names.push(m[1]+' „'+m[2].trim()+'“');
+ re=/\b(UAB|AB|VšĮ)\s+([A-ZĄČĘĖĮŠŲŪŽ][\wĄČĘĖĮŠŲŪŽąčęėįšųūž&-]{1,25}(?:\s[A-ZĄČĘĖĮŠŲŪŽ][\wąčęėįšųūž&-]{1,25}){0,2})/g;
+ while((m=re.exec(txt))) o.names.push(m[1]+' '+m[2]);
+ m=txt.match(/\b[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž-]{2,}\s+(?:g\.|gatvė|pr\.|prospektas|al\.|aklg\.|pl\.|skg\.)\s*\d+[A-Za-z]?(?:-\d+)?(?:,\s*[A-ZĄČĘĖĮŠŲŪŽ][a-ząčęėįšųūž]+)?/);
+ if(m) o.addr=m[0].slice(0,70);
+ ldContact(html,o);
+ return o}
+function bump(map,key,u){if(!map[key]) map[key]={n:0,u:u};map[key].n++}
+function mergeContact(C,o,u){
+ o.phones.forEach(function(k){bump(C.phones,k,u)});
+ o.emails.forEach(function(k){bump(C.emails,k,u)});
+ o.codes.forEach(function(k){bump(C.codes,k,u)});
+ o.vats.forEach(function(k){bump(C.vats,k,u)});
+ o.names.forEach(function(k){bump(C.names,k,u)});
+ if(o.addr&&!C.addr) C.addr=o.addr}
+function newContact(){return {phones:{},emails:{},codes:{},vats:{},names:{},addr:null}}
 function pageScan(html){
  var code=stripCode(html),txt=code.replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/\s+/g,' '),m=txt.match(DISC);
- return {disc:!!m,snip:m?m[0].trim().slice(0,20):'',timer:CDOWN.test(code)||(URG.test(txt)&&CLOCK.test(txt)),rev:siteRating(html),code:code}}
+ return {disc:!!m,snip:m?m[0].trim().slice(0,20):'',timer:CDOWN.test(code)||(URG.test(txt)&&CLOCK.test(txt)),rev:siteRating(html),contact:contactScan(html,code,txt),code:code}}
 function pageLinks(code,base){
  var out=[],doc,a,i,h;
  try{doc=new DOMParser().parseFromString(code,'text/html')}catch(e){return out}
@@ -276,13 +340,14 @@ var SKIP_QS=/(?:^|[?&])(?:add-to-cart|add_to_cart|orderby|order|sort|filter|min_
 var ID_QS=/[?&](?:p|page_id|product_id|id|post|cat|product_cat|cid|pid)=\d+/i;
 function pathOf(u){var p=u.pathname.toLowerCase();try{p=decodeURIComponent(p)}catch(e){}return p}
 function bucket(u){var p=pathOf(u);
+ if(/kontakt|contact|rekvizit|apie|about|impressum|imone|company/.test(p)) return 'contact';   // čia dažniausiai nurodomi įmonės rekvizitai
  if(/akcij|nuolaid|i[sš]parduot|outlet|clearance|sale|deals?(?:$|[-_\/])|offers?(?:$|[-_\/])|promo|special|black-?friday|juodasis|pasi[uū]lym|discount/.test(p)) return 'sale';
  if(/cart|krep[sš]el|checkout|u[zž]sakym|apmok/.test(p)) return 'cart';
  if(/atsiliep|review|apie|about|kontakt|contact|taisykl|terms|gr[aą][zž]in|return|pristat|shipping|deliver|faq|duk(?:$|[-_\/])/.test(p)) return 'info';
  if(/kategor|categor|collection|catalog|katalog|\/c\/|shop|parduotuv|store/.test(p)) return 'cat';
  if(/produkt|product|\/p\/|prek|\/item/.test(p)) return 'prod';
  return 'other'}
-var RANK={sale:0,cat:1,prod:2,info:3,cart:4,other:5};
+var RANK={contact:-1,sale:0,cat:1,prod:2,info:3,cart:4,other:5};
 
 // Skaito pradinį puslapį ir pagrindinį, paskui – jose rastas nuorodas (pirmiausia nuolaidų, prekių ir kategorijų puslapius),
 // o jei nuorodų trūksta (svetainė kraunasi per JavaScript) – ir sitemap.xml. Viską sudeda į agg.
@@ -314,6 +379,7 @@ function crawl(start,agg,sig,tick){
     if(p.disc) agg.disc.push({u:u,snip:p.snip});
     if(p.timer) agg.timer.push(u);
     agg.rev=betterRev(agg.rev,p.rev,u);
+    mergeContact(agg.contact,p.contact,u);
     pageLinks(p.code,u).forEach(add)
    }).catch(function(){agg.fail++}).then(function(){act--;tick();pump()})}
   function sitemap(){
@@ -422,6 +488,46 @@ function extras(S){
  else if(st==='none') E.push({k:'info',t:'Atgalinio skaičiavimo laikrodžio perskaitytuose puslapiuose nerasta',x:scope});
  else if(st==='load') wait('Atgalinio skaičiavimo laikrodis: tikrinama…',waitTxt);
  else unknown('Atgalinio skaičiavimo laikrodis: nežinoma',unkTxt);
+ /* Parduotuvės rekvizitai: ką pati parduotuvė apie save nurodo, ir ar nurodytus telefono numerius galima rasti atviruose šaltiniuose. */
+ function keys(o){return Object.keys(o||{})}
+ function bestKey(o){var b=null,k;for(k in o) if(!b||o[k].n>o[b].n) b=k;return b}
+ function normName(s){return String(s||'').toLowerCase().replace(/^(?:uab|ab|mb|vši|iį)\s*/,'').replace(/[^a-z0-9ąčęėįšųūž]/g,'')}
+ var C=P.contact,cph=keys(C.phones),cem=keys(C.emails),ccd=keys(C.codes),cvt=keys(C.vats),cnm=bestKey(C.names),
+  anyC=cph.length||cem.length||ccd.length||cvt.length||cnm||C.addr;
+ if(anyC){
+  var bits=[];
+  if(cnm) bits.push('įmonė: '+cnm);
+  if(ccd.length) bits.push('kodas: '+ccd.slice(0,2).join(', '));
+  if(cvt.length) bits.push('PVM kodas: '+cvt[0]);
+  if(cph.length) bits.push('tel.: '+cph.slice(0,3).map(fmtPhone).join(', ')+(cph.length>3?' ir dar '+(cph.length-3):''));
+  if(cem.length) bits.push('el. paštas: '+cem.slice(0,2).join(', '));
+  if(C.addr) bits.push('adresas: '+C.addr);
+  E.push({k:'info',t:'Parduotuvės puslapiuose nurodyti rekvizitai',x:bits.join(' · ')+'. Tai tik tai, ką pati parduotuvė apie save skelbia – patikrinkite nepriklausomai: įmonės kodą Registrų centre, PVM kodą ES VIES sistemoje.'});
+ }
+ if(P.st==='ok'){
+  if(nP<2) E.push({k:'info',t:'Rekvizitų paieška neišsami',x:'Perskaitytas tik '+nP+' puslapis, todėl nenurodytų rekvizitų įspėjamuoju požymiu nelaikome.'});
+  else{
+   var gone='Perskaityta puslapių: '+nP+'. Rekvizitų, kurie įkeliami vėliau, įrankis nemato.';
+   if(!ccd.length&&!cvt.length&&!cnm) add('warn',10,'Nerasta įmonės rekvizitų (pavadinimo su teisine forma, kodo)','Teisėtos parduotuvės dažniausiai nurodo įmonės pavadinimą, kodą ir adresą (kontaktų, „Apie mus“, taisyklių puslapyje ar poraštėje). '+gone);
+   if(!cph.length&&!cem.length) add('warn',8,'Nerasta telefono ar el. pašto','Parduotuvė nenurodo, kaip su ja susisiekti. '+gone);
+  }
+ }else if(P.st==='unk'&&!anyC) unknown('Rekvizitai: nežinoma',unkTxt);
+
+ var PL=S.pl||{},nones=0;
+ keys(PL).forEach(function(k){
+  var x=PL[k],f=fmtPhone(k);
+  if(x.st==='load') E.push({k:'info',t:'Numeris '+f+': ieškoma atviruose šaltiniuose…',x:'OpenStreetMap ir Wikidata. Tai gali užtrukti iki pusės minutės.'});
+  else if(x.st==='ok'&&x.m&&x.m.length){
+   var names=x.m.slice(0,2).map(function(y){return y.name}).join(', '),y0=x.m[0],l=normName(S.r.d.label),g=normName(cnm),
+    hit=x.m.some(function(y){var n=normName(y.name);return (l.length>=4&&n.indexOf(l)>-1)||(g.length>=4&&(n.indexOf(g)>-1||g.indexOf(n)>-1&&n.length>=4))}),
+    src=' Šaltinis: '+(y0.src==='wikidata'?'Wikidata':'OpenStreetMap')+(y0.addr?' · '+String(y0.addr).slice(0,80):'')+'.';
+   E.push(hit?{k:'ok',t:'Telefono numeris '+f+' sutampa su parduotuve',x:'Atviruose šaltiniuose numeris nurodytas kaip: '+names+'.'+src}
+    :{k:'info',t:'Numeris '+f+' viešai nurodytas kaip: '+names,x:'Patikrinkite, ar tai ta pati bendrovė, kuri pardavinėja šioje parduotuvėje: sukčiai kartais nurodo svetimus kontaktus.'+src});
+  }
+  else if(x.st==='none'||x.st==='ok') nones++;
+  else E.push({k:'info',t:'Numerio '+f+' patikra nepavyko',x:x.st==='unsupported'?'Šios šalies numerių įmonėms neieškome.':(x.why||'Šaltiniai nepasiekiami.')});
+ });
+ if(nones) E.push({k:'info',t:'Parduotuvės nurodytų telefono numerių atviruose šaltiniuose nerasta',x:'OpenStreetMap ir Wikidata neturi daugelio mažų įmonių numerių, todėl tai savaime nieko blogo nereiškia.'});
  return {E:E,pts:pts,unk:unk,pend:pend}}
 
 function update(){
@@ -475,7 +581,7 @@ function run(){
  if(r.error){cur=null;render(r);return}
  var pageOn=!!(API_BASE||PUBLIC_PROXIES.length);
  var my=cur={r:r,man:{rating:'',count:'',disc:'',timer:''},age:{st:'load'},tp:{st:'load'},
-  page:{st:pageOn?'load':'unk',tried:0,got:0,fail:0,disc:[],timer:[],rev:null}};
+  page:{st:pageOn?'load':'unk',tried:0,got:0,fail:0,disc:[],timer:[],rev:null,contact:newContact()},pl:{}};
  if(r.isIP) my.age={st:'unk',why:'Adresas yra IP numeris, todėl domeno registracijos datos nėra.'};
  else if(r.d.plat) my.age={st:'unk',why:'Parduotuvė veikia po platformos adresu ('+r.d.plat+'), todėl domeno amžius nepasako, kiek laiko veikia pati parduotuvė.'};
  if(r.isIP) my.tp={st:'unk',why:'Adresas yra IP numeris, todėl Trustpilot profilio pagal domeną ieškoti negalima.'};
@@ -483,7 +589,13 @@ function run(){
  else if(!API_BASE) my.tp={st:'unk',why:'Atsiliepimų paieškai reikalinga pagalbinė paslauga (worker.js).'};
  render(r);
  function start(ms){var c=new AbortController();ctl.push(c);setTimeout(function(){c.abort()},ms);return c.signal}
- function done(){if(cur===my) update()}
+ function lookPhones(){   // parduotuvės puslapiuose rastus telefono numerius (iki 2) patikriname atviruose šaltiniuose
+  var n=Object.keys(my.pl).length;
+  Object.keys(my.page.contact.phones).forEach(function(k){
+   if(n>=2||my.pl[k]||!API_BASE||!/^(?:370\d{8}|371\d{7,9}|372\d{7,9}|48\d{9})$/.test(k)) return;
+   n++;my.pl[k]={st:'load'};
+   getCompany(k,start(32000)).then(function(x){my.pl[k]=x},function(e){my.pl[k]={st:'unk',why:(e&&e.message==='old')?'Pagalbinė paslauga dar neatnaujinta.':'Šaltiniai nepasiekiami arba neatsakė laiku.'}}).then(done)})}
+ function done(){if(cur!==my) return;lookPhones();update()}
  if(my.age.st==='load') getAge(r.d.reg,start(10000)).then(function(t){my.age={st:'ok',t:t}},function(e){
   var tld=r.d.reg.split('.').pop();
   my.age={st:'unk',why:(e&&e.message==='norgdap')?'Galūnės .'+tld+' registras viešų duomenų naršyklei neteikia, todėl be pagalbinės paslaugos (worker.js) domeno amžiaus nustatyti negalime.':undefined}}).then(done);
@@ -592,3 +704,4 @@ document.querySelectorAll('[data-ex]').forEach(function(b){b.addEventListener('c
 </script>
 </body>
 </html>
+
