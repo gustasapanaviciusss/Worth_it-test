@@ -1,7 +1,6 @@
 # Mūsų pačių telefonų sąrašas. Kiekviena eilutė: numeris;pavadinimas;rūšis;adresas  (rūšis ir adresas neprivalomi).
 # Eilutės, prasidedančios #, ignoruojamos. Numerį galima rašyti bet kaip: +370 5 233 3060, 8 5 233 3060, 0037052333060.
 # Pakeitus šį failą GitHub automatiškai atnaujina duomenų bazę (žr. data/README.md).
-# Keli numeriai vienoje eilutėje rašomi pirmame stulpelyje, atskirti pasviruoju brūkšniu " / " (kabliataškis yra stulpelių skirtukas).
 #
 # Čia surašyti TIK numeriai, paimti iš pačių įmonių ar institucijų oficialių svetainių (patikrinta 2026-12-08).
 # Prieš pridėdami naują eilutę patikrinkite numerį oficialioje svetainėje: neteisingas numeris sąraše paverstų sukčių skambutį „patikimu“.
