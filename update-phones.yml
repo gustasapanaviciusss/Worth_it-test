@@ -1,0 +1,49 @@
+name: Atnaujinti telefonų duomenų bazę
+
+on:
+  # Rankiniu būdu: Actions -> „Atnaujinti telefonų duomenų bazę“ -> Run workflow
+  workflow_dispatch:
+    inputs:
+      offline:
+        description: 'Tik perskaityti data/manual.csv (nesikreipti į OpenStreetMap ir Wikidata)'
+        type: boolean
+        default: false
+  # Automatiškai kas mėnesį (1 d.)
+  schedule:
+    - cron: '17 3 1 * *'
+  # Pakeitus mūsų sąrašą – tik jis ir perskaitomas
+  push:
+    paths:
+      - 'data/manual.csv'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-phones
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Sudaryti duomenų bazę
+        env:
+          COUNTRIES: LT   # kitos šalys: pvz. LT,LV,EE
+        run: node tools/build-phones.mjs ${{ (github.event_name == 'push' || inputs.offline) && '--offline' || '' }}
+      - name: Išsaugoti pakeitimus
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/phones
+          if git diff --cached --quiet; then
+            echo "Pakeitimų nėra"
+          else
+            git commit -m "Atnaujinta telefonų duomenų bazė"
+            git push
+          fi

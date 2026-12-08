@@ -1,0 +1,5 @@
+# Mūsų pačių telefonų sąrašas. Kiekviena eilutė: numeris;pavadinimas;rūšis;adresas  (rūšis ir adresas neprivalomi).
+# Eilutės, prasidedančios #, ignoruojamos. Numerį galima rašyti bet kaip: +370 5 233 3060, 8 5 233 3060, 0037052333060.
+# Pakeitus šį failą GitHub automatiškai atnaujina duomenų bazę (žr. data/README.md).
+numeris;pavadinimas;rūšis;adresas
++370 5 233 3060;Lietuvos paštas;paštas;
